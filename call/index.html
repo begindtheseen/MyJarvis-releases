@@ -47,6 +47,13 @@
     <button id="paste" class="main">Paste the link</button>
   </section>
 
+  <section data-for="bells">
+    <h1>Let the Echo call you</h1>
+    <p id="bellsay">Tap Allow when your phone asks. Then it rings here even when Jarvis is closed.</p>
+    <button id="allow" class="main">Turn on ringing</button>
+    <button id="later" class="plain dim">Not now</button>
+  </section>
+
   <section data-for="home">
     <h1 id="echo">Jarvis</h1>
     <p id="line" role="status"></p>
@@ -88,6 +95,7 @@
     </div>
     <div id="alloff" class="card" hidden><p>Every alarm is off, so none of these will ring.</p><button id="allon" class="plain">Turn them back on</button></div>
     <div id="alarmlist"></div>
+    <button id="reminds" role="switch" aria-checked="false" hidden><span>Reminders on this iPhone<small>Jarvis says them at home, and this phone gets a notification</small></span><i></i></button>
     <h2>Timers</h2>
     <div id="timerlist"></div>
     <div id="lengths" class="chips"></div>
