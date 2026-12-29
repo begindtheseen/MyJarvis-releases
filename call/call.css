@@ -37,7 +37,8 @@ body[data-page=sight] main,body[data-page=home].more main{top:calc(max(env(safe-
 [role=switch] i:after{content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#fff;transition:transform .2s}
 [role=switch][aria-checked=true] i{background:var(--key)}[role=switch][aria-checked=true] i:after{transform:translateX(20px)}
 #say{text-align:left;margin:20px 0 8px}#say div{display:flex;gap:10px}#words{flex:1;text-align:left;padding:0 16px;font-size:18px}#words::placeholder{color:#b9a596aa}
-#send{width:auto;margin:0;min-height:54px;border-radius:14px}#sent{min-height:1.45em;font-size:16px}
+#send{width:auto;margin:0;min-height:54px;border-radius:14px}#as{align-items:center;margin-top:10px}#as label{margin:0}#from{flex:1;height:44px;text-align:left;padding:0 14px;font-size:17px}#from::placeholder{color:#b9a596aa}
+#sent{min-height:1.45em;font-size:16px}
 #sightpic{display:block;width:100%;border-radius:18px;margin:12px 0;background:#000}
 #talk{position:fixed;inset:0;flex-direction:column;justify-content:space-between}
 #room{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;opacity:0;transition:opacity .3s}
