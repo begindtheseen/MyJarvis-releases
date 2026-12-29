@@ -1,4 +1,4 @@
-// The part of the page that is there when the page is not: it puts up a call from the Echo, and movement.
+// The part of the page that is there when the page is not: it puts up a call from the Echo, movement, and reminders.
 // It keeps nothing, so the page is always the newest one.
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
@@ -10,6 +10,13 @@ self.addEventListener('push', e => {
     const at = new Date(Number(m.at) || Date.now()).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     e.waitUntil(self.registration.showNotification('Something moved at home', {
       body: `${at}. Tap to see the picture.`, tag: 'moved', renotify: true, icon: 'icon-192.png', data: { moved: String(m.c || '') },
+    }));
+    return;
+  }
+  if (m.k === 'remind') {
+    const at = new Date(Number(m.at) || Date.now()).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    e.waitUntil(self.registration.showNotification(String(m.w || 'Reminder').slice(0, 200), {
+      body: `Reminder, ${at}`, tag: `remind${m.at}`, icon: 'icon-192.png', data: { alarms: true },
     }));
     return;
   }
@@ -28,10 +35,10 @@ self.addEventListener('notificationclick', e => {
     const [open] = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     if (open) {
       await open.focus().catch(() => {});
-      open.postMessage(d.moved ? { moved: d.moved } : { ring: d });
+      open.postMessage(d.moved ? { moved: d.moved } : d.alarms ? { alarms: true } : { ring: d });
       return;
     }
-    const q = d.moved ? '#m=' + encodeURIComponent(d.moved) : d.c ? '#r=' + encodeURIComponent(JSON.stringify(d)) : '';
+    const q = d.moved ? '#m=' + encodeURIComponent(d.moved) : d.alarms ? '#a' : d.c ? '#r=' + encodeURIComponent(JSON.stringify(d)) : '';
     await self.clients.openWindow(self.registration.scope + q);
   })());
 });
