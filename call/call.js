@@ -1,7 +1,7 @@
 // The phone's side of a call with the Echo. The other side is echod/internal/feature/handset, and the first
 // half of this file is its seal.go and relay.go again; page_test.go holds the two together.
 
-const RELAY = 'https://ntfy.sh';
+const RELAY = 'wss://0.peerjs.com/peerjs';
 const STUN = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
 const FRESH = 90e3, GATHER = 2500, CONNECT = 20e3;
 
@@ -19,8 +19,8 @@ async function derive(key, what) {
 }
 async function keysOf(key) {
   const aes = async w => crypto.subtle.importKey('raw', await derive(key, w), 'AES-GCM', false, ['encrypt', 'decrypt']);
-  const topic = async w => 'jv' + b64(await derive(key, w)).slice(0, 40);
-  return { toEcho: await topic('topic to echo'), toPhone: await topic('topic to phone'), sealEcho: await aes('seal to echo'), sealPhone: await aes('seal to phone') };
+  const topic = async w => 'jv' + [...(await derive(key, w)).slice(0, 20)].map(b => b.toString(16).padStart(2, '0')).join('');
+  return { token: await topic('token'), toEcho: await topic('topic to echo'), toPhone: await topic('topic to phone'), sealEcho: await aes('seal to echo'), sealPhone: await aes('seal to phone') };
 }
 const pairedKey = (code, mine) => { const b = new Uint8Array(code.length + mine.length); b.set(code); b.set(mine, code.length); return derive(b, 'paired'); };
 const through = async (b, t) => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(t)).arrayBuffer());
@@ -40,47 +40,73 @@ async function unseal(k, s) {
 
 // ---- the relay ----
 
-// A line listens for the Echo's notes under one key, and writes to it.
+const NOWAY = () => new Said(navigator.onLine === false ? "This phone is offline." : "The free service that finds the Echo isn't answering. Try again in a minute.");
+const SILENT = "The Echo isn't answering. Check that it's on and connected to Wi-Fi.";
+
+// A line is a connection to it under one key: it listens for the Echo's notes, and writes to it.
 class Line {
-  constructor(key, got) { this.got = got; this.seen = new Set(); this.waits = new Map(); this.keys = keysOf(key); }
-  async open() {
-    const k = await this.keys;
-    if (this.closed || this.es && this.es.readyState !== 2) return this.up;
-    const es = this.es = new EventSource(`${RELAY}/${k.toPhone}/sse`);
-    this.up = new Promise(r => es.addEventListener('open', r, { once: true }));
-    es.addEventListener('message', async e => {
-      let n;
-      try { n = await unseal(k.sealPhone, JSON.parse(e.data).message); } catch { return; }
-      const w = this.waits.get(n.i);
-      if (Math.abs(Date.now() - n.at) > FRESH && !w) return;
-      if (w) { this.waits.delete(n.i); w(n); return; }
-      if (this.seen.has(n.i)) return;
-      this.seen.add(n.i);
-      this.got?.(n);
-    });
-    return this.up;
+  constructor(key, got) { this.got = got; this.seen = new Set(); this.waits = new Map(); this.keys = keysOf(key); this.tries = 0; }
+
+  // open settles once the relay has let this phone in.
+  open() {
+    if (this.up) return this.up;
+    const up = this.up = this.keys.then(k => new Promise((yes, no) => {
+      if (this.closed || this.up !== up) return no(new Error('closed'));
+      const ws = this.ws = new WebSocket(`${RELAY}?key=peerjs&id=${k.toPhone}&token=${k.token}&version=1.5.5`);
+      const beat = setInterval(() => { if (ws.readyState === 1) ws.send('{"type":"HEARTBEAT"}'); }, 15e3);
+      ws.onmessage = e => {
+        let m;
+        try { m = JSON.parse(e.data); } catch { return; }
+        if (m.type === 'OPEN') { this.tries = 0; yes(ws); }
+        if (m.type === 'OFFER' && typeof m.payload === 'string') this.note(k, m.payload);
+        if (m.type === 'ID-TAKEN' || m.type === 'ERROR') ws.close();
+      };
+      ws.onclose = () => {
+        clearInterval(beat);
+        no(new Error('no relay'));
+        if (this.up !== up) return;
+        this.up = null;
+        if (!this.closed && this.got) setTimeout(() => { if (!document.hidden) this.open().catch(() => {}); }, Math.min(30e3, 1000 * 2 ** this.tries++));
+      };
+    }));
+    up.catch(() => {});
+    return up;
   }
-  close() { this.closed = true; this.es?.close(); }
+  close() { this.closed = true; this.ws?.close(); }
   // Again, because a phone that slept may have a connection that is only thought to be there.
-  async renew() { this.es?.close(); this.es = null; return this.open(); }
-  async say(note) {
-    const k = await this.keys;
-    note = { i: newID(), at: Date.now(), ...note };
-    const body = await seal(k.sealEcho, note);
-    const r = await fetch(`${RELAY}/${k.toEcho}?cache=no&firebase=no`, { method: 'POST', body, signal: AbortSignal.timeout(8000), referrerPolicy: 'no-referrer' });
-    if (!r.ok) throw new Said(r.status === 429 ? 'Too many tries. Wait a minute, then try again.' : "The internet service that finds the Echo isn't answering. Try again soon.");
-    return note.i;
+  renew() { const was = this.ws; this.up = this.ws = null; was?.close(); return this.open(); }
+
+  async note(k, s) {
+    let n;
+    try { n = await unseal(k.sealPhone, s); } catch { return; }
+    const w = this.waits.get(n.i);
+    if (w) { this.waits.delete(n.i); w(n); return; }
+    if (Math.abs(Date.now() - n.at) > FRESH || this.seen.has(n.i)) return;
+    this.seen.add(n.i);
+    this.got?.(n);
   }
-  // ask is say, and waits for the note that answers it.
+  async write(body) {
+    let ws;
+    try { ws = await within(this.open(), 9000, ''); } catch { ws = null; }
+    if (ws?.readyState !== 1) {
+      try { ws = await within(this.renew(), 9000, ''); } catch { throw NOWAY(); }
+    }
+    ws.send(JSON.stringify({ type: 'OFFER', dst: (await this.keys).toEcho, payload: body }));
+  }
+  async say(note) { await this.write(await seal((await this.keys).sealEcho, { i: newID(), at: Date.now(), ...note })); }
+
+  // ask is say, and waits for the note that answers it. Half way through it is written once more on a new
+  // connection; the Echo acts on the same note only once.
   async ask(note, ms) {
-    await within(this.open(), 8000, "This phone can't get online. Check its connection.");
     const i = newID();
     const back = new Promise(r => this.waits.set(i, r));
     try {
-      await this.say({ ...note, i });
-      return await within(back, ms, "The Echo isn't answering. Check that it's on and connected to Wi-Fi.");
-    } catch (e) {
-      throw e instanceof Said ? e : new Said("This phone can't get online. Check its connection.");
+      const body = await seal((await this.keys).sealEcho, { ...note, i, at: Date.now() });
+      await this.write(body);
+      try { return await within(back, ms / 2, SILENT); } catch {}
+      await within(this.renew(), 9000, '').catch(() => { throw NOWAY(); });
+      await this.write(body);
+      return await within(back, ms / 2, SILENT);
     } finally { this.waits.delete(i); }
   }
 }
@@ -119,7 +145,7 @@ function listen() {
     if (n.t === 'ring') ring({ c: n.c, n: n.n, at: n.at });
     if (n.t === 'ringoff' && ringing?.c === n.c) home('Missed call');
   });
-  line.open();
+  line.open().catch(() => {});
 }
 
 function start() {
@@ -156,7 +182,7 @@ async function pair() {
   try {
     let n;
     for (let i = 0; !n; i++) try {
-      n = await l.ask({ t: 'pair', k: b64(half), n: $('name').value.trim() }, 7000);
+      n = await l.ask({ t: 'pair', k: b64(half), n: $('name').value.trim() }, 8000);
     } catch (e) { if (i) throw e; }
     echo = { key: b64(await pairedKey(code, half)), name: n.n || 'Jarvis', signer: n.v || '' };
     save(echo);
@@ -169,7 +195,8 @@ async function pair() {
   } catch (e) {
     $('pair').disabled = false;
     $('pair').textContent = 'Try again';
-    alertLine(`${e.message} The code on the Echo works for one phone, for ten minutes.`);
+    if (!(e instanceof Said)) console.error(e);
+    alertLine(e instanceof Said ? (e.message === SILENT ? `${e.message} Its code works for one phone, for ten minutes.` : e.message) : `That did not work (${e.name}: ${e.message}).`);
   } finally { l.close(); }
 }
 function alertLine(words) {
@@ -450,7 +477,7 @@ $('forget').onclick = async () => {
   page('nocode');
 };
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.ring) ring(e.data.ring); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && line && !call) line.renew(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && line && !call) line.renew().catch(() => {}); });
 addEventListener('pagehide', () => call?.word('bye'));
 addEventListener('hashchange', () => { if (!call) start(); });
 
