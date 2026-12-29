@@ -215,6 +215,7 @@ function listen() {
     if (n.t === 'ring') ring({ c: n.c, n: n.n, at: n.at });
     if (n.t === 'ringoff' && ringing?.c === n.c) home('Missed call');
     if (n.t === 'moved' && !call && !ringing) sight(n.c);
+    if (n.t === 'now') document.dispatchEvent(new CustomEvent('echo-now', { detail: n.d }));
   });
   line.open().then(ask).catch(() => {});
 }
@@ -237,6 +238,7 @@ function allow(n) {
   if (n.t !== 'state' || !n.f) return;
   can = n.f;
   offer();
+  document.dispatchEvent(new CustomEvent('echo-can'));
 }
 const OFFWHY = { muted: "The Echo's mute button is on, so its camera is off", closed: "The Echo's camera cover is closed", none: 'The Echo has no camera to use' };
 const HOWTO = 'Allow it on the Echo first: Calls, then Your phones';
@@ -737,6 +739,7 @@ $('forget').onclick = async () => {
   try { await (await (await worker)?.pushManager.getSubscription())?.unsubscribe(); } catch {}
   line.close();
   echo = line = can = null;
+  document.dispatchEvent(new CustomEvent('echo-can'));
   localStorage.removeItem('echo');
   page('nocode');
 };
@@ -772,3 +775,8 @@ addEventListener('hashchange', () => { if (!call) start(); });
 }
 
 start();
+
+// For control.js, which has the Echo do things.
+export { $, Said, home, newID, page };
+export const allowed = () => can;
+export const dial = (note, ms) => line.ask(note, ms);
