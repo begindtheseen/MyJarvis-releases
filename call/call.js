@@ -241,6 +241,7 @@ function offer() {
   $('more').hidden = !can;
   $('which').hidden = !!can;
   if (!can) return;
+  if (document.activeElement !== $('from')) $('from').value = echo.me ?? can.me ?? '';
   $('look').querySelector('small').textContent = can.look ? 'See and hear the room, with no chime' : HOWTO;
   $('out').setAttribute('aria-checked', !!can.out);
   $('outsub').textContent = !can.alerts ? HOWTO : can.out ? OFFWHY[can.why] || "You'll get a picture if something moves" : 'Get a picture if something moves at home';
@@ -264,16 +265,26 @@ async function toggleOut() {
   } catch (e) { offer(); $('outsub').textContent = e instanceof Said ? e.message : 'That did not work. Try again.'; }
 }
 
+// naming keeps the name announcements are from. One that was cleared is the Echo's guess again.
+function naming() {
+  const me = $('from').value.trim();
+  if (me) echo.me = me; else delete echo.me;
+  save(echo);
+}
+
 let sending = 0;
 async function announce(e) {
   e.preventDefault();
   const w = $('words').value.trim();
   if (!w || sending) return;
+  const me = $('from').value.trim();
+  if (!me) { $('sent').textContent = 'Add your name, so Jarvis can say who sent it.'; $('from').focus(); return; }
+  naming();
   sending = 1;
   $('send').disabled = true;
   $('sent').textContent = 'Sending…';
   try {
-    const n = await line.ask({ t: 'say', w }, 12e3);
+    const n = await line.ask({ t: 'say', w, n: me }, 12e3);
     $('sent').textContent = n.m === 'aloud' ? 'Jarvis is saying it now' : "It's on the Echo's screen. It wasn't said aloud, because the Echo is set to be quiet.";
     $('words').value = '';
     $('words').blur();
@@ -643,6 +654,8 @@ $('drop').onclick = () => begin('drop');
 $('look').onclick = () => { if (can?.look) begin('look'); else { $('look').querySelector('small').textContent = `${HOWTO}.`; ask(); } };
 $('out').onclick = () => toggleOut();
 $('say').onsubmit = announce;
+$('from').onchange = naming;
+$('from').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } };
 $('latest').onclick = () => sight();
 $('now').onclick = () => { if (can?.look) begin('look'); else begin('drop'); };
 $('back').onclick = () => home();
