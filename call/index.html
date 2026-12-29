@@ -16,6 +16,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="call.css">
+<link rel="stylesheet" href="control.css">
 </head>
 <body data-page="wait">
 <canvas id="orb" aria-hidden="true"></canvas>
@@ -69,6 +70,77 @@
     <button id="forget" class="plain dim">Unpair this phone</button>
   </section>
 
+  <section data-for="jarvis" class="ctl">
+    <h1>Ask Jarvis</h1>
+    <form id="typed" class="row">
+      <input id="question" aria-label="Ask or tell Jarvis something" maxlength="500" autocomplete="off" autocapitalize="sentences" enterkeyhint="send" placeholder="Ask or tell me anything">
+      <button id="asks" class="main">Ask</button>
+    </form>
+    <div id="ideas" class="chips"></div>
+    <div id="talked" role="log"></div>
+  </section>
+
+  <section data-for="alarms" class="ctl">
+    <h1>Alarms and reminders</h1>
+    <div class="two">
+      <button id="newalarm" class="main">New alarm</button>
+      <button id="newremind">New reminder</button>
+    </div>
+    <div id="alloff" class="card" hidden><p>Every alarm is off, so none of these will ring.</p><button id="allon" class="plain">Turn them back on</button></div>
+    <div id="alarmlist"></div>
+    <h2>Timers</h2>
+    <div id="timerlist"></div>
+    <div id="lengths" class="chips"></div>
+    <form id="timer" class="row">
+      <input id="minutes" aria-label="Minutes" type="number" inputmode="decimal" min="0.5" max="1440" step="any" placeholder="Min">
+      <input id="timername" aria-label="What the timer is for" maxlength="40" autocomplete="off" enterkeyhint="go" placeholder="Name">
+      <button id="starts" class="main">Start</button>
+    </form>
+  </section>
+
+  <section data-for="edit" class="ctl">
+    <h1 id="edittitle">New alarm</h1>
+    <form id="edit">
+      <div id="remindfor"><label for="what" id="whatlabel">What for?</label><input id="what" maxlength="80" autocomplete="off" autocapitalize="sentences" enterkeyhint="done"></div>
+      <div id="soon"><p>In</p><div class="chips" id="soons"></div><p>or at</p></div>
+      <input id="at" type="time" aria-label="Time">
+      <label id="dayslabel">Repeat</label>
+      <div id="days" role="group" aria-labelledby="dayslabel"></div>
+      <div class="chips"><button type="button" id="weekdays">Weekdays</button><button type="button" id="everyday">Every day</button><button type="button" id="once">Only once</button></div>
+      <div id="on" class="field"><label for="date">On</label><input id="date" type="date"><p class="hint">Leave the day empty for the next time it comes around.</p></div>
+      <div id="snoozes" class="field"><label for="snooze">Snooze</label><select id="snooze"></select></div>
+      <p id="editsays" role="status"></p>
+      <button id="keep" class="main">Save</button>
+    </form>
+    <button id="skip" class="plain" hidden></button>
+    <button id="cancel" class="plain">Cancel</button>
+    <button id="delete" class="plain dim" hidden>Delete</button>
+  </section>
+
+  <section data-for="lists" class="ctl">
+    <h1>Lists</h1>
+    <div id="listnames" class="chips" role="group" aria-label="Lists"></div>
+    <form id="add" class="row">
+      <input id="item" maxlength="120" autocomplete="off" autocapitalize="sentences" enterkeyhint="done">
+      <button class="main">Add</button>
+    </form>
+    <div id="items"></div>
+    <button id="undo" class="plain" hidden></button>
+  </section>
+
+  <section data-for="sound" class="ctl">
+    <h1>Music and volume</h1>
+    <div id="song"><b id="songname"></b><span id="songby"></span></div>
+    <div id="keys">
+      <button id="prev" aria-label="Previous song"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5v14L8 12zM5 5v14"/></svg></button>
+      <button id="play" class="main" aria-label="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="playicon" d="M7 4v16l13-8z"/></svg></button>
+      <button id="next" aria-label="Next song"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7zM19 5v14"/></svg></button>
+    </div>
+    <label for="volume">Volume <b id="volumeis"></b></label>
+    <input id="volume" type="range" min="0" max="100" step="1">
+    <p class="hint">To put something on, ask Jarvis: "play rain sounds" or "play the Daily podcast".</p>
+  </section>
+
   <section data-for="sight">
     <h1>Something moved</h1>
     <p id="sightat"></p>
@@ -89,6 +161,20 @@
   </section>
 </main>
 
+<div id="rings" role="alert" hidden>
+  <b id="ringname"></b>
+  <button id="ringsnooze">Snooze</button>
+  <button id="ringstop" class="main">Stop</button>
+</div>
+<p id="says" role="status" hidden></p>
+<nav id="tabs" aria-label="Pages" hidden>
+  <button data-to="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.500 12 4l8 7.500M6 10v10h12V10"/></svg>Home</button>
+  <button data-to="jarvis"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-5 4v-4H4z"/></svg>Ask</button>
+  <button data-to="alarms"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="7"/><path d="M12 9v4l2.500 2M4 6l3-2.500M20 6l-3-2.500"/></svg>Alarms</button>
+  <button data-to="lists"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg>Lists</button>
+  <button data-to="sound"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="17.500" cy="16" r="2.500"/></svg>Music</button>
+</nav>
+
 <div id="talk" data-for="talk">
   <canvas id="room"></canvas>
   <header><b id="peer"></b><span id="state" role="status"></span></header>
@@ -101,6 +187,6 @@
   </footer>
 </div>
 <audio id="voice" autoplay playsinline></audio>
-<script src="call.js" type="module"></script>
+<script src="control.js" type="module"></script>
 </body>
 </html>
