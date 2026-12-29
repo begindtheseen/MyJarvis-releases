@@ -53,9 +53,29 @@
       <button id="call" class="main"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h4l2 5-2.5 1.500a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z"/></svg>Call</button>
       <button id="drop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Drop in</button>
     </div>
-    <p class="hint">A call rings and waits for someone to answer. Drop in chimes, then connects by itself.</p>
+    <p class="hint" id="which">A call rings and waits for someone to answer. Drop in chimes, then connects by itself.</p>
+    <div id="more" hidden>
+      <button id="look"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 13c-3 0-5 2.500-5 4.800C7 19.500 8.300 20 9.500 20c1 0 1.500-.5 2.500-.5s1.500.5 2.500.5c1.200 0 2.500-.5 2.500-2.200C17 15.500 15 13 12 13z"/><circle cx="5" cy="11" r="1.700"/><circle cx="9" cy="6.500" r="1.900"/><circle cx="15" cy="6.500" r="1.900"/><circle cx="19" cy="11" r="1.700"/></svg><span>Pet or baby view<small>See and hear the room, with no chime</small></span></button>
+      <button id="out" role="switch" aria-checked="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.500 12 4l8 7.500M6 10v10h12V10M10 20v-5h4v5"/></svg><span>I'm out<small id="outsub"></small></span><i></i></button>
+      <button id="latest" class="plain" hidden></button>
+      <form id="say">
+        <label for="words">Have Jarvis say something at home</label>
+        <div><input id="words" maxlength="160" autocomplete="off" autocapitalize="sentences" enterkeyhint="send" placeholder="Dinner in ten minutes"><button id="send" class="main">Send</button></div>
+        <p id="sent" role="status"></p>
+      </form>
+    </div>
     <button id="bell" class="plain" hidden>Let the Echo ring this phone</button>
     <button id="forget" class="plain dim">Unpair this phone</button>
+  </section>
+
+  <section data-for="sight">
+    <h1>Something moved</h1>
+    <p id="sightat"></p>
+    <img id="sightpic" alt="The room when something moved" hidden>
+    <p id="sightline" role="status"></p>
+    <button id="now" class="main">See the room now</button>
+    <div id="earlier"></div>
+    <button id="back" class="plain">Done</button>
   </section>
 
   <section data-for="ring">
