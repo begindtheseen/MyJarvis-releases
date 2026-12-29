@@ -119,7 +119,7 @@ const $ = id => document.getElementById(id);
 const load = () => { try { return JSON.parse(localStorage.getItem('echo')); } catch { return null; } };
 const save = e => localStorage.setItem('echo', JSON.stringify(e));
 const used = () => { try { return JSON.parse(localStorage.getItem('used')) || []; } catch { return []; } };
-let echo = load(), line = null, code = null, call = null, ringing = null;
+let echo = load(), line = null, code = null, call = null, ringing = null, can = null;
 
 const page = name => { document.body.dataset.page = name; };
 const tell = words => { $('line').textContent = words; };
@@ -136,6 +136,7 @@ function home(words = '') {
   $('echo').textContent = echo.name;
   tell(words);
   $('bell').hidden = !('PushManager' in window) || Notification.permission === 'denied' || Notification.permission === 'granted' && !!echo.push;
+  offer();
   page('home');
 }
 
@@ -144,12 +145,112 @@ function listen() {
   line = new Line(raw(echo.key), n => {
     if (n.t === 'ring') ring({ c: n.c, n: n.n, at: n.at });
     if (n.t === 'ringoff' && ringing?.c === n.c) home('Missed call');
+    if (n.t === 'moved' && !call && !ringing) sight(n.c);
   });
-  line.open().catch(() => {});
+  line.open().then(ask).catch(() => {});
+}
+
+// ---- beside calls: what this Echo and this phone can do ----
+
+// ask learns it. An Echo from before there was more than calls does not answer, and nothing more is offered.
+async function ask() {
+  const l = line;
+  try {
+    const n = await l.ask({ t: 'state' }, 9000);
+    if (l === line) allow(n);
+  } catch {}
+}
+function allow(n) {
+  if (n.t !== 'state' || !n.f) return;
+  can = n.f;
+  offer();
+}
+const OFFWHY = { muted: "The Echo's mute button is on, so its camera is off", closed: "The Echo's camera cover is closed", none: 'The Echo has no camera to use' };
+const HOWTO = 'Allow it on the Echo first: Calls, then Your phones';
+function offer() {
+  document.body.classList.toggle('more', !!can);
+  $('more').hidden = !can;
+  $('which').hidden = !!can;
+  if (!can) return;
+  $('look').querySelector('small').textContent = can.look ? 'See and hear the room, with no chime' : HOWTO;
+  $('out').setAttribute('aria-checked', !!can.out);
+  $('outsub').textContent = !can.alerts ? HOWTO : can.out ? OFFWHY[can.why] || "You'll get a picture if something moves" : 'Get a picture if something moves at home';
+  $('latest').hidden = !can.alerts;
+  $('latest').textContent = 'What moved lately';
+}
+
+async function toggleOut() {
+  if (!can.alerts) { tell(''); $('outsub').textContent = `${HOWTO}.`; return ask(); }
+  const on = !can.out;
+  try {
+    if (on) { // only a phone that takes notifications can be told
+      if (!('Notification' in window) || await Notification.requestPermission() !== 'granted') throw new Said('Notifications are off for Jarvis, so it could not tell you. Turn them on in Settings.');
+      $('outsub').textContent = 'One moment…';
+      echo.push = ''; // told again, in case the Echo has lost it
+      await subscribe();
+      $('bell').hidden = true;
+    }
+    allow(await line.ask({ t: 'out', o: on }, 10e3));
+    if (on && can.out && !can.why) $('outsub').textContent = 'Watching starts in 2 minutes';
+  } catch (e) { offer(); $('outsub').textContent = e instanceof Said ? e.message : 'That did not work. Try again.'; }
+}
+
+let sending = 0;
+async function announce(e) {
+  e.preventDefault();
+  const w = $('words').value.trim();
+  if (!w || sending) return;
+  sending = 1;
+  $('send').disabled = true;
+  $('sent').textContent = 'Sending…';
+  try {
+    const n = await line.ask({ t: 'say', w }, 12e3);
+    $('sent').textContent = n.m === 'aloud' ? 'Jarvis is saying it now' : "It's on the Echo's screen. It wasn't said aloud, because the Echo is set to be quiet.";
+    $('words').value = '';
+    $('words').blur();
+  } catch (x) { $('sent').textContent = x instanceof Said ? x.message : 'That did not work. Try again.'; }
+  sending = 0;
+  $('send').disabled = false;
+}
+
+// sight shows what moved: the one asked for, or the latest.
+let picked = '';
+async function sight(id) {
+  const l = line, img = $('sightpic');
+  picked = id || '';
+  img.hidden = true;
+  $('sightat').textContent = '';
+  $('earlier').textContent = '';
+  $('sightline').textContent = 'Getting the picture…';
+  page('sight');
+  const here = () => l === line && document.body.dataset.page === 'sight' && picked === (id || '');
+  const at = t => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  try {
+    const list = (await l.ask({ t: 'sights' }, 12e3)).l || [];
+    if (!here()) return;
+    const it = list.find(s => s.i === id) || !id && list[0];
+    for (const s of list) if (s !== it) {
+      const b = document.createElement('button');
+      b.className = 'plain';
+      b.textContent = at(s.at);
+      b.onclick = () => sight(s.i);
+      $('earlier').append(b);
+    }
+    if (!it) { $('sightline').textContent = id ? 'The Echo no longer has that picture. It keeps them for a day, or until it restarts.' : 'Nothing has moved while you were out.'; return; }
+    $('sightat').textContent = at(it.at);
+    const n = await l.ask({ t: 'sight', c: it.i }, 15e3);
+    if (!here()) return;
+    $('sightline').textContent = n.j ? '' : 'There is no picture of it.';
+    if (n.j) {
+      if (img.src) URL.revokeObjectURL(img.src);
+      img.src = URL.createObjectURL(new Blob([raw(n.j)], { type: 'image/jpeg' }));
+      img.hidden = false;
+    }
+  } catch (e) { if (here()) $('sightline').textContent = e instanceof Said ? e.message : 'That did not work. Try again.'; }
 }
 
 function start() {
-  const h = location.hash, r = /^#r=(.+)/.exec(h);
+  const h = location.hash, r = /^#r=(.+)/.exec(h), m = /^#m=([\w-]+)$/.exec(h);
   code = readCode(h);
   if (code && echo && used().includes(b64(code))) code = null; // the icon keeps the link it was made from
   if (code) {
@@ -160,6 +261,7 @@ function start() {
   if (h) history.replaceState(null, '', location.pathname);
   listen();
   home();
+  if (m) sight(m[1]);
   if (r) try { ring(JSON.parse(decodeURIComponent(r[1]))); } catch {}
   keepRinging();
 }
@@ -253,12 +355,16 @@ class Tone {
 }
 
 const WHY = { muted: "The Echo's camera is off while its mute button is on", closed: "The Echo's camera cover is closed", off: 'The camera was hidden on the Echo', none: 'The Echo has no picture to send' };
-const OVER = { busy: 'The Echo is on another call', quiet: "The Echo is on Do Not Disturb, so it didn't ring", declined: 'Declined on the Echo', missed: 'No answer', bye: 'Call ended' };
+const LOST = 'The connection was lost';
+const OVER = { nolook: "Pet or baby view isn't allowed for this phone. Allow it on the Echo, under Calls, Your phones.", busy: 'The Echo is on another call', quiet: "The Echo is on Do Not Disturb, so it didn't ring", declined: 'Declined on the Echo', missed: 'No answer', bye: 'Call ended' };
+
+const ENDED = { busy: 'Another phone is looking in already', quiet: 'The Echo is on Do Not Disturb, so nobody can look in', bye: 'Stopped on the Echo' }; // of a quiet look
 
 class Call {
   // Everything the browser only allows inside a tap is here, before anything is waited for.
   constructor(mode, id) {
     this.mode = mode; this.id = id;
+    this.quiet = mode === 'look'; // it only looks and listens, all the way through
     this.up = false; this.facing = 'user';
     this.tone = new Tone();
     const pc = this.pc = new RTCPeerConnection({ iceServers: STUN });
@@ -269,10 +375,10 @@ class Call {
     this.pics = pc.createDataChannel('v', { ordered: false, maxPacketLifeTime: 250 });
     this.pics.binaryType = 'arraybuffer';
     this.words.onmessage = e => { try { this.heard(JSON.parse(e.data)); } catch (x) { console.warn(x); } };
-    this.words.onclose = () => this.end('Call ended');
+    this.words.onclose = () => this.end(this.quiet ? LOST : 'Call ended');
     this.pics.onmessage = e => this.draw(e.data);
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed') this.end(this.met ? 'The connection was lost' : "Found the Echo, but this network won't let the two connect. Try Wi-Fi.");
+      if (pc.connectionState === 'failed') this.end(this.met ? LOST : "Found the Echo, but this network won't let the two connect. Try Wi-Fi.");
       if (pc.connectionState === 'disconnected') this.state('Reconnecting…');
       if (pc.connectionState === 'connected' && this.met) this.state(this.last || '');
     };
@@ -283,6 +389,8 @@ class Call {
     $('talk').className = '';
     this.buttons();
     this.state(mode === 'drop' ? 'Dropping in…' : 'Connecting…');
+    $('mic').hidden = $('cam').hidden = this.quiet;
+    $('end').lastElementChild.textContent = this.quiet ? 'Stop' : 'End';
     page('talk');
     navigator.wakeLock?.request('screen').then(l => { if (this.over) l.release(); else this.lock = l; }).catch(() => {});
   }
@@ -298,7 +406,7 @@ class Call {
   async run() {
     try {
       // A call has the microphone and camera from the start. A drop-in only looks and listens until Talk.
-      if (this.mode !== 'drop') {
+      if (this.mode !== 'drop' && !this.quiet) {
         await this.talk(true);
         await this.show(true).catch(() => {}); // a call without a picture is still a call
       }
@@ -340,7 +448,7 @@ class Call {
       this.why = w.why;
       if (w.why) $('talk').classList.remove('seen');
       if (this.up) this.state(this.last = WHY[w.why] || '');
-    } else if (OVER[w.s]) this.end(OVER[w.s]);
+    } else if (OVER[w.s]) this.end(this.quiet && ENDED[w.s] || OVER[w.s]);
   }
 
   async draw(b) {
@@ -421,6 +529,13 @@ class Call {
   end(words) {
     if (this.over) return;
     this.over = true;
+    if (this.quiet && this.up && words === LOST) { // somebody counts on it: not in silence
+      const t = new Tone();
+      for (let i = 0; i < 3; i++) { t.note(880, i * .7, .3, .3); t.note(660, i * .7 + .3, .3, .3); }
+      setTimeout(() => t.close(), 2600);
+      navigator.vibrate?.([300, 150, 300, 150, 300]);
+      words = 'The view stopped: the connection was lost';
+    }
     this.word('bye');
     this.mic?.stop();
     this.eye?.stop();
@@ -453,9 +568,15 @@ $('paste').onclick = async () => {
 };
 $('call').onclick = () => begin('call');
 $('drop').onclick = () => begin('drop');
+$('look').onclick = () => { if (can?.look) begin('look'); else { $('look').querySelector('small').textContent = `${HOWTO}.`; ask(); } };
+$('out').onclick = () => toggleOut();
+$('say').onsubmit = announce;
+$('latest').onclick = () => sight();
+$('now').onclick = () => { if (can?.look) begin('look'); else begin('drop'); };
+$('back').onclick = () => home();
 $('yes').onclick = () => { if (ringing) begin('join', ringing.c); };
 $('no').onclick = () => { if (ringing) line.say({ t: 'decline', c: ringing.c }).catch(() => {}); clearTimeout(ring.t); home(); };
-$('end').onclick = () => call?.end('Call ended');
+$('end').onclick = () => call?.end(call.quiet ? '' : 'Call ended');
 $('mic').onclick = () => call?.talk(!call.talking).catch(e => call?.state(e.message));
 $('cam').onclick = () => call?.show(!call.seen).catch(() => call?.state('Jarvis needs the camera for this. Allow it in Settings, under Jarvis or Safari.'));
 $('flip').onclick = () => { const c = call; c?.show(true, c.facing === 'user' ? 'environment' : 'user').catch(() => c.show(true).catch(() => {})); };
@@ -472,12 +593,12 @@ $('forget').onclick = async () => {
   if (Date.now() - sure > 4000) { sure = Date.now(); $('forget').textContent = 'Tap again to unpair'; setTimeout(() => { $('forget').textContent = 'Unpair this phone'; }, 4000); return; }
   try { await (await (await worker)?.pushManager.getSubscription())?.unsubscribe(); } catch {}
   line.close();
-  echo = line = null;
+  echo = line = can = null;
   localStorage.removeItem('echo');
   page('nocode');
 };
-navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.ring) ring(e.data.ring); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && line && !call) line.renew().catch(() => {}); });
+navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.ring) ring(e.data.ring); if (e.data?.moved && line && !call) sight(e.data.moved); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && line && !call) line.renew().then(ask).catch(() => {}); });
 addEventListener('pagehide', () => call?.word('bye'));
 addEventListener('hashchange', () => { if (!call) start(); });
 
