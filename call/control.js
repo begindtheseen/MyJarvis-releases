@@ -1,7 +1,7 @@
 // The Echo done from the phone: alarms, reminders, timers, lists, music, and what is typed to Jarvis. The other side
 // is echod/internal/feature/pocket. What the Echo answers to each thing is how things are then, and that is what is
 // shown; nothing here asks again and again, because the notes go by relays that belong to other people.
-import { $, Said, allowed, dial, newID, page } from './call.js';
+import { $, Said, allowed, dial, newID, page, opened, reminds, remindsChosen } from './call.js';
 
 const PAGES = { jarvis: '', alarms: 'clock', lists: 'lists', sound: 'sound' }; // and what each is about
 let clock = null, lists = null, sound = null, ringing = null, came = 0; // came is when clock did
@@ -66,7 +66,12 @@ document.addEventListener('echo-can', () => {
     clock = lists = sound = ringing = null; asked = {};
     $('talked').replaceChildren();
     if (now() in PAGES || now() === 'edit') page('home');
-  } else if (now() in PAGES) look(now());
+  } else {
+    // A phone that takes notifications gets reminders without being asked, once: after that it is as it was chosen.
+    if (allowed().rem === false && allowed().push && !remindsChosen() && !choosing && window.Notification?.permission === 'granted') choose(true, true);
+    if (toAlarms && now() === 'home') go('alarms'); else if (now() in PAGES) look(now());
+    toAlarms = false;
+  }
   draw();
 });
 document.addEventListener('echo-now', e => take(e.detail));
@@ -143,6 +148,8 @@ function toggle(on, name, flip) {
 }
 
 function drawClock() {
+  $('reminds').hidden = !('rem' in (allowed() || {}));
+  if (!choosing) $('reminds').setAttribute('aria-checked', !!allowed()?.rem);
   const all = $('alarmlist'), t = $('timerlist');
   if (!clock) { all.replaceChildren(make('p', 'empty', 'Asking the Echo…')); t.replaceChildren(); $('alloff').hidden = true; return; }
   $('alloff').hidden = !clock.off;
@@ -183,6 +190,17 @@ setInterval(() => { // the counting is done here
     if (s < -2 && !ringing) look('alarms'); // it has ended, and the Echo's word of that was lost
   }
 }, 500);
+
+let choosing = false, toAlarms = opened === '#a';
+async function choose(on, itself) {
+  choosing = true;
+  $('reminds').setAttribute('aria-checked', on);
+  try { await reminds(on); } catch (e) { if (!itself) say(words(e), 6000); }
+  choosing = false;
+  draw();
+}
+$('reminds').onclick = () => { if (!choosing) choose(!allowed().rem); };
+navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.alarms && allowed()?.ctl && now() !== 'talk') go('alarms'); });
 
 $('allon').onclick = () => act('alarm.all', { on: true });
 
