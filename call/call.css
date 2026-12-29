@@ -5,7 +5,7 @@
 html,body{height:100%}
 body{margin:0;background:radial-gradient(120% 70% at 50% 22%,#3a1a0a,#170c07 55%,var(--ground));color:var(--ink);font:300 18px/1.45 Saira,-apple-system,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
 [hidden],[data-for]{display:none!important}
-body[data-page=install] [data-for=install],body[data-page=pair] [data-for=pair],body[data-page=nocode] [data-for=nocode],body[data-page=home] [data-for=home],body[data-page=ring] [data-for=ring],body[data-page=sight] [data-for=sight]{display:block!important}
+body[data-page=install] [data-for=install],body[data-page=pair] [data-for=pair],body[data-page=nocode] [data-for=nocode],body[data-page=home] [data-for=home],body[data-page=bells] [data-for=bells],body[data-page=ring] [data-for=ring],body[data-page=sight] [data-for=sight]{display:block!important}
 body[data-page=talk] [data-for=talk]{display:flex!important}
 #orb{position:fixed;left:50%;top:max(env(safe-area-inset-top),12px);width:min(82vw,42vh);aspect-ratio:1;transform:translateX(-50%)}
 [data-page=talk] #orb{top:24vh}
