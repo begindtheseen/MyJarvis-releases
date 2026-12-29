@@ -222,8 +222,12 @@ function listen() {
 // ---- beside calls: what this Echo and this phone can do ----
 
 // ask learns it. An Echo from before there was more than calls does not answer, and nothing more is offered.
+// Tapped again and again, it asks once every few seconds: the relays are other people's.
+let asked = 0, again = 0;
 async function ask() {
-  const l = line;
+  const l = line, wait = asked + 4000 - Date.now();
+  if (wait > 0) { again ||= setTimeout(() => { again = 0; if (line) ask(); }, wait); return; }
+  asked = Date.now();
   try {
     const n = await l.ask({ t: 'state' }, 9000);
     if (l === line) allow(n);
@@ -440,12 +444,17 @@ const OVER = { nolook: "Pet or baby view isn't allowed for this phone. Allow it 
 
 const ENDED = { busy: 'Another phone is looking in already', quiet: 'The Echo is on Do Not Disturb, so nobody can look in', bye: 'Stopped on the Echo' }; // of a quiet look
 
+const HEAR = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+const see = facing => ({ facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 15 } });
+
 class Call {
   // Everything the browser only allows inside a tap is here, before anything is waited for.
   constructor(mode, id) {
     this.mode = mode; this.id = id;
     this.quiet = mode === 'look'; // it only looks and listens, all the way through
     this.up = false; this.facing = 'user';
+    // From the start, or an iPhone goes from only playing to also hearing in the middle of it.
+    if (navigator.audioSession && !this.quiet) try { navigator.audioSession.type = 'play-and-record'; } catch {}
     this.tone = new Tone();
     const pc = this.pc = new RTCPeerConnection({ iceServers: STUN });
     this.sound = pc.addTransceiver('audio', { direction: 'sendrecv' });
@@ -487,8 +496,7 @@ class Call {
     try {
       // A call has the microphone and camera from the start. A drop-in only looks and listens until Talk.
       if (this.mode !== 'drop' && !this.quiet) {
-        await this.talk(true);
-        await this.show(true).catch(() => {}); // a call without a picture is still a call
+        await this.both();
       }
       if (this.over) return;
       await this.pc.setLocalDescription(await this.pc.createOffer());
@@ -545,27 +553,76 @@ class Call {
     this.drawing = false;
   }
 
-  async talk(on) {
+  // both asks for the microphone and the camera at once: one question to the person, and on an iPhone the
+  // second of two can take the sound off the first. A call without a picture is still a call.
+  async both() {
+    let s = null;
+    try { s = await navigator.mediaDevices.getUserMedia({ audio: HEAR, video: see(this.facing) }); } catch {}
+    if (!s) return this.talk(true);
+    if (this.over) { s.getTracks().forEach(t => t.stop()); return; }
+    await this.talk(true, s.getAudioTracks()[0]);
+    await this.show(true, this.facing, s.getVideoTracks()[0]);
+  }
+
+  async listen() {
+    try {
+      return (await navigator.mediaDevices.getUserMedia({ audio: HEAR })).getAudioTracks()[0];
+    } catch { throw new Said('Jarvis needs the microphone for this. Allow it when asked, or in Settings, under Jarvis or Safari.'); }
+  }
+
+  async talk(on, track) {
     if (on && !this.mic) {
-      let s;
-      try {
-        s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-      } catch { throw new Said('Jarvis needs the microphone for this. Allow it when asked, or in Settings, under Jarvis or Safari.'); }
-      if (this.over) { s.getTracks().forEach(t => t.stop()); return; }
-      this.mic = s.getAudioTracks()[0];
-      await this.sound.sender.replaceTrack(this.mic);
+      const mic = track || await this.listen();
+      if (this.over) { mic.stop(); return; }
+      this.mic = mic;
+      await this.sound.sender.replaceTrack(mic);
       $('voice').play().catch(() => {}); // Safari may stop it when the microphone starts
+      this.hears();
     }
     if (this.mic) this.mic.enabled = on;
     this.talking = on;
     this.buttons();
   }
 
-  async show(on, facing = this.facing) {
+  // hears looks after the microphone. An iPhone can give one that is on, says so, and holds no sound at all,
+  // most of all in a second call: not quiet, but nothing. Such a one is taken anew.
+  async hears() {
+    if (this.minding) return;
+    this.minding = true;
+    let was = null, dead = 0, again = 0;
+    while (!this.over) {
+      await new Promise(r => setTimeout(r, 1000));
+      if (this.over || !this.up || !this.talking) { was = null; dead = 0; continue; }
+      let is = null;
+      try { (await this.sound.sender.getStats()).forEach(r => { if (r.type === 'media-source' && r.totalAudioEnergy !== undefined) is = r.totalAudioEnergy; }); } catch {}
+      const gone = this.mic.readyState === 'ended' || this.mic.muted;
+      dead = gone || is !== null && was !== null && is - was < 1e-9 ? dead + 1 : 0;
+      was = is;
+      if (dead < 2) { if (!dead && this.deaf) { this.deaf = false; this.state(this.last || ''); } continue; }
+      dead = 0; was = null;
+      if (again++ < 4) {
+        console.log('the microphone gives nothing; taking it anew', again);
+        try {
+          this.mic.stop();
+          const mic = await this.listen();
+          if (this.over) { mic.stop(); return; }
+          mic.enabled = this.talking;
+          this.mic = mic;
+          await this.sound.sender.replaceTrack(mic);
+          $('voice').play().catch(() => {});
+        } catch (e) { console.warn(e); }
+      } else if (!this.deaf) {
+        this.deaf = true;
+        this.state("Your phone isn't giving Jarvis any sound. Close other apps that use the microphone, then call again.");
+      }
+    }
+  }
+
+  async show(on, facing = this.facing, track) {
     this.eye?.stop(); // a phone has one camera open at a time
     this.eye = null;
     if (on) {
-      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 15 } } });
+      const s = track ? new MediaStream([track]) : await navigator.mediaDevices.getUserMedia({ video: see(facing) });
       this.eye = s.getVideoTracks()[0];
       if (this.over) { this.eye.stop(); return; }
       this.facing = facing;
@@ -623,6 +680,7 @@ class Call {
     this.mic?.stop();
     this.eye?.stop();
     this.tone.close();
+    if (navigator.audioSession) try { navigator.audioSession.type = 'auto'; } catch {}
     this.lock?.release();
     $('me').srcObject = $('voice').srcObject = null;
     setTimeout(() => this.pc.close(), 300);
