@@ -1,7 +1,9 @@
 // The phone's side of a call with the Echo. The other side is echod/internal/feature/handset, and the first
 // half of this file is its seal.go and relay.go again; page_test.go holds the two together.
 
-const RELAY = 'wss://0.peerjs.com/peerjs';
+// Public relays that pass the first notes on; the Echo has the same list (relay.go says why there are several).
+const RELAYS = ['wss://relay.snort.social', 'wss://relay.primal.net', 'wss://relay.nostr.net', 'wss://nostr.sathoarder.com', 'wss://nostr.data.haus'];
+const KIND = 27483;
 const STUN = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
 const FRESH = 90e3, GATHER = 2500, CONNECT = 20e3;
 
@@ -10,6 +12,7 @@ const FRESH = 90e3, GATHER = 2500, CONNECT = 20e3;
 const enc = new TextEncoder(), dec = new TextDecoder();
 const b64 = b => { let s = ''; for (const c of new Uint8Array(b)) s += String.fromCharCode(c); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 const raw = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const hex = b => [...b].map(c => c.toString(16).padStart(2, '0')).join('');
 const random = n => crypto.getRandomValues(new Uint8Array(n));
 const newID = () => b64(random(12));
 
@@ -19,8 +22,8 @@ async function derive(key, what) {
 }
 async function keysOf(key) {
   const aes = async w => crypto.subtle.importKey('raw', await derive(key, w), 'AES-GCM', false, ['encrypt', 'decrypt']);
-  const topic = async w => 'jv' + [...(await derive(key, w)).slice(0, 20)].map(b => b.toString(16).padStart(2, '0')).join('');
-  return { token: await topic('token'), toEcho: await topic('topic to echo'), toPhone: await topic('topic to phone'), sealEcho: await aes('seal to echo'), sealPhone: await aes('seal to phone') };
+  const topic = async w => hex((await derive(key, w)).slice(0, 20));
+  return { toEcho: await topic('topic to echo'), toPhone: await topic('topic to phone'), sealEcho: await aes('seal to echo'), sealPhone: await aes('seal to phone') };
 }
 const pairedKey = (code, mine) => { const b = new Uint8Array(code.length + mine.length); b.set(code); b.set(mine, code.length); return derive(b, 'paired'); };
 const through = async (b, t) => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(t)).arrayBuffer());
@@ -38,65 +41,131 @@ async function unseal(k, s) {
   return JSON.parse(dec.decode(await through(new Uint8Array(z), new DecompressionStream('deflate-raw'))));
 }
 
-// ---- the relay ----
+// ---- the relays ----
 
-const NOWAY = () => new Said(navigator.onLine === false ? "This phone is offline." : "The free service that finds the Echo isn't answering. Try again in a minute.");
+// A relay takes only what is signed (BIP 340). The key is made up each time the page opens and stands for
+// nobody; what counts is the seal inside. Don't use this arithmetic for a key that matters.
+const signer = (() => {
+  const P = 2n ** 256n - 2n ** 32n - 977n, N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+  const G = [0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n, 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n];
+  const mod = (a, m = P) => { a %= m; return a < 0n ? a + m : a; };
+  const inverse = a => { let [r, s, x, y] = [mod(a), P, 1n, 0n]; while (s) { const q = r / s; [r, s, x, y] = [s, r - q * s, y, x - q * y]; } return mod(x); };
+  const add = (a, b) => {
+    if (!a) return b;
+    if (!b) return a;
+    if (a[0] === b[0] && a[1] !== b[1]) return null;
+    const l = a[0] === b[0] ? mod(3n * a[0] * a[0] * inverse(2n * a[1])) : mod((b[1] - a[1]) * inverse(b[0] - a[0]));
+    const x = mod(l * l - a[0] - b[0]);
+    return [x, mod(l * (a[0] - x) - a[1])];
+  };
+  const times = k => { let r = null; for (let q = G; k; k >>= 1n, q = add(q, q)) if (k & 1n) r = add(r, q); return r; };
+  const num = b => BigInt('0x' + hex(b)), bytes = n => Uint8Array.from(n.toString(16).padStart(64, '0').match(/../g), c => parseInt(c, 16));
+  const sha = async (...parts) => new Uint8Array(await crypto.subtle.digest('SHA-256', await new Blob(parts).arrayBuffer()));
+  const tagged = async (tag, ...parts) => { const t = await sha(enc.encode(tag)); return sha(t, t, ...parts); };
+  let own;
+  return async (topic, content) => {
+    if (!own) {
+      let d = num(random(32)) % (N - 1n) + 1n;
+      const p = times(d);
+      if (p[1] & 1n) d = N - d;
+      own = { d, px: bytes(p[0]) };
+    }
+    const { d, px } = own, e = { pubkey: hex(px), created_at: Math.floor(Date.now() / 1000), kind: KIND, tags: [['x', topic]], content };
+    const id = await sha(enc.encode(JSON.stringify([0, e.pubkey, e.created_at, e.kind, e.tags, e.content])));
+    let k = num(await tagged('BIP0340/nonce', bytes(d ^ num(await tagged('BIP0340/aux', random(32)))), px, id)) % N;
+    const r = times(k), rx = bytes(r[0]);
+    if (r[1] & 1n) k = N - k;
+    const s = bytes(mod(k + num(await tagged('BIP0340/challenge', rx, px, id)) * d, N));
+    return { id: hex(id), ...e, sig: hex(rx) + hex(s) };
+  };
+})();
+
+const NOWAY = () => new Said(navigator.onLine === false ? 'This phone is offline.' : "None of the free services that find the Echo is answering. Try again in a few minutes.");
+const REFUSED = "The free services that find the Echo wouldn't pass the message on. Try again in a few minutes.";
 const SILENT = "The Echo isn't answering. Check that it's on and connected to Wi-Fi.";
 
-// A line is a connection to it under one key: it listens for the Echo's notes, and writes to it.
+// A line is this phone's connections to them under one key: it listens for the Echo's notes on all of them,
+// and writes to all of them. Any one that works is enough.
 class Line {
-  constructor(key, got) { this.got = got; this.seen = new Set(); this.waits = new Map(); this.keys = keysOf(key); this.tries = 0; }
+  constructor(key, got) {
+    this.got = got; this.seen = new Set(); this.waits = new Map(); this.keys = keysOf(key);
+    this.on = new Map(); // by address: { ws, up }
+    this.sent = []; // written lately, for a relay that is slow to open
+    this.tries = {};
+  }
 
-  // open settles once the relay has let this phone in.
+  // open settles once any of them listens.
   open() {
     if (this.up) return this.up;
-    const up = this.up = this.keys.then(k => new Promise((yes, no) => {
-      if (this.closed || this.up !== up) return no(new Error('closed'));
-      const ws = this.ws = new WebSocket(`${RELAY}?key=peerjs&id=${k.toPhone}&token=${k.token}&version=1.5.5`);
-      const beat = setInterval(() => { if (ws.readyState === 1) ws.send('{"type":"HEARTBEAT"}'); }, 15e3);
-      ws.onmessage = e => {
-        let m;
-        try { m = JSON.parse(e.data); } catch { return; }
-        if (m.type === 'OPEN') { this.tries = 0; yes(ws); }
-        if (m.type === 'OFFER' && typeof m.payload === 'string') this.note(k, m.payload);
-        if (m.type === 'ID-TAKEN' || m.type === 'ERROR') ws.close();
-      };
-      ws.onclose = () => {
-        clearInterval(beat);
-        no(new Error('no relay'));
-        if (this.up !== up) return;
-        this.up = null;
-        if (!this.closed && this.got) setTimeout(() => { if (!document.hidden) this.open().catch(() => {}); }, Math.min(30e3, 1000 * 2 ** this.tries++));
-      };
+    this.up = this.keys.then(k => new Promise((yes, no) => {
+      let left = RELAYS.length;
+      for (const url of RELAYS) this.connect(url, k, yes, () => { if (!--left) no(new Error('no relay')); });
     }));
-    up.catch(() => {});
-    return up;
+    this.up.catch(() => {});
+    return this.up;
   }
-  close() { this.closed = true; this.ws?.close(); }
-  // Again, because a phone that slept may have a connection that is only thought to be there.
-  renew() { const was = this.ws; this.up = this.ws = null; was?.close(); return this.open(); }
+  connect(url, k, yes, no) {
+    if (this.closed) return no();
+    let ws;
+    try { ws = new WebSocket(url); } catch { return no(); }
+    const own = { ws, up: false };
+    this.on.set(url, own);
+    ws.onopen = () => ws.send(JSON.stringify(['REQ', 'notes', { kinds: [KIND], '#x': [k.toPhone] }]));
+    ws.onmessage = e => {
+      let m;
+      try { m = JSON.parse(e.data); } catch { return; }
+      if (m[0] === 'EOSE' && !own.up) {
+        own.up = true;
+        this.tries[url] = 0;
+        for (const s of this.sent) if (Date.now() - s.at < 12e3) this.put(ws, s);
+        yes();
+      }
+      if (m[0] === 'EVENT' && typeof m[2]?.content === 'string') this.note(k, m[2].content);
+      if (m[0] === 'OK') { const s = this.sent.find(s => s.event.id === m[1]); if (s) s[m[2] ? 'taken' : 'refused']++; }
+      if (m[0] === 'OK' && !m[2] || m[0] === 'CLOSED' || m[0] === 'NOTICE') console.warn(url, m[0], m.at(-1));
+      if (m[0] === 'CLOSED') ws.close();
+    };
+    ws.onclose = () => {
+      no();
+      if (this.on.get(url) !== own) return;
+      this.on.delete(url);
+      if (this.closed || !this.got) return;
+      const n = this.tries[url] = (this.tries[url] || 0) + 1;
+      setTimeout(() => { if (!document.hidden && !this.on.has(url)) this.connect(url, k, () => {}, () => {}); }, Math.min(60e3, 1000 * 2 ** n));
+    };
+  }
+  put(ws, s) { ws.send(JSON.stringify(['EVENT', s.event])); s.put++; }
+  drop() { const was = [...this.on.values()]; this.on.clear(); for (const o of was) o.ws.close(); }
+  close() { this.closed = true; this.drop(); }
+  // Again, because a phone that slept may have connections that are only thought to be there.
+  renew() { this.up = null; this.drop(); return this.open(); }
 
   async note(k, s) {
     let n;
     try { n = await unseal(k.sealPhone, s); } catch { return; }
     const w = this.waits.get(n.i);
-    if (w) { this.waits.delete(n.i); w(n); return; }
+    if (w) { this.waits.delete(n.i); this.seen.add(n.i); w(n); return; }
     if (Math.abs(Date.now() - n.at) > FRESH || this.seen.has(n.i)) return;
     this.seen.add(n.i);
     this.got?.(n);
   }
   async write(body) {
-    let ws;
-    try { ws = await within(this.open(), 9000, ''); } catch { ws = null; }
-    if (ws?.readyState !== 1) {
-      try { ws = await within(this.renew(), 9000, ''); } catch { throw NOWAY(); }
-    }
-    ws.send(JSON.stringify({ type: 'OFFER', dst: (await this.keys).toEcho, payload: body }));
+    const s = { event: await signer((await this.keys).toEcho, body), at: Date.now(), put: 0, taken: 0, refused: 0 };
+    this.sent = [...this.sent.slice(-9), s];
+    const all = () => { for (const o of this.on.values()) if (o.up && o.ws.readyState === 1) this.put(o.ws, s); };
+    all();
+    if (s.put) return s;
+    // Each that opens from here on is given it as it opens.
+    const end = Date.now() + 9000;
+    if (!this.on.size) await within(this.renew(), 9000, '').catch(() => {});
+    while (!s.put && this.on.size && Date.now() < end) await new Promise(r => setTimeout(r, 50));
+    if (!s.put) throw NOWAY();
+    return s;
   }
   async say(note) { await this.write(await seal((await this.keys).sealEcho, { i: newID(), at: Date.now(), ...note })); }
 
-  // ask is say, and waits for the note that answers it. Half way through it is written once more on a new
-  // connection; the Echo acts on the same note only once.
+  // ask is say, and waits for the note that answers it. Half way through it is written once more on new
+  // connections; the Echo acts on the same note only once.
   async ask(note, ms) {
     const i = newID();
     const back = new Promise(r => this.waits.set(i, r));
@@ -105,8 +174,8 @@ class Line {
       await this.write(body);
       try { return await within(back, ms / 2, SILENT); } catch {}
       await within(this.renew(), 9000, '').catch(() => { throw NOWAY(); });
-      await this.write(body);
-      return await within(back, ms / 2, SILENT);
+      const s = await this.write(body);
+      try { return await within(back, ms / 2, SILENT); } catch (e) { throw s.refused && !s.taken ? new Said(REFUSED) : e; }
     } finally { this.waits.delete(i); }
   }
 }
@@ -519,7 +588,10 @@ class Call {
         c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
         const b = await new Promise(r => c.toBlob(r, 'image/jpeg', .55));
         if (b && b.size > 58e3) across = Math.max(320, across - 80);
-        else if (b && this.seen && this.pics.readyState === 'open') try { this.pics.send(await b.arrayBuffer()); } catch {}
+        else if (b && this.seen && this.pics.readyState === 'open') {
+          const a = await b.arrayBuffer();
+          if (this.seen) try { this.pics.send(a); } catch {}
+        }
       }
       await new Promise(r => setTimeout(r, Math.max(10, 83 - (performance.now() - began))));
     }
