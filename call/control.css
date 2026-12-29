@@ -1,0 +1,49 @@
+/* What the phone has the Echo do (control.js). The pages of calls are call.css's. */
+body[data-page=jarvis] [data-for=jarvis],body[data-page=alarms] [data-for=alarms],body[data-page=edit] [data-for=edit],body[data-page=lists] [data-for=lists],body[data-page=sound] [data-for=sound]{display:block!important}
+body{--tabs:calc(64px + env(safe-area-inset-bottom))}
+#tabs{position:fixed;inset:auto 0 0;height:var(--tabs);padding:0 max(8px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(8px,env(safe-area-inset-left));display:none;background:#140c08f2;border-top:1px solid #ffffff1f;z-index:2}
+#tabs button{flex:1;flex-direction:column;gap:5px;margin:0;min-height:63px;padding:0;background:none;border-radius:0;font-size:13px;color:var(--quiet)}
+#tabs button[aria-current=page]{color:var(--key)}#tabs svg{width:24px;height:24px}
+body.may:is([data-page=home],[data-page=jarvis],[data-page=alarms],[data-page=edit],[data-page=lists],[data-page=sound]) #tabs{display:flex!important}
+body.may[data-page=home] main{bottom:var(--tabs)}
+body:is([data-page=jarvis],[data-page=alarms],[data-page=edit],[data-page=lists],[data-page=sound]) #orb{display:none}
+body:is([data-page=jarvis],[data-page=alarms],[data-page=edit],[data-page=lists],[data-page=sound]) main{left:0;top:0;bottom:var(--tabs);padding-top:calc(max(env(safe-area-inset-top),12px) + 12px)}
+.ctl h1{font-size:28px;text-align:left;margin:4px 0 16px}.ctl h2{font-size:20px;font-weight:500;text-align:left;margin:30px 0 8px}
+.ctl .main:disabled{opacity:.5}
+.row{display:flex;gap:10px;align-items:center;margin:12px 0}.row input{flex:1;text-align:left;padding:0 16px;font-size:18px}.row button{width:auto;margin:0;min-height:54px;border-radius:14px;flex:none}
+input::placeholder{color:#b9a596cc}
+#minutes{flex:0 0 84px;text-align:center;padding:0 6px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.chips button{width:auto;margin:0;min-height:44px;padding:0 15px;border-radius:22px;font-size:16px;font-weight:300}.chips button[aria-pressed=true]{background:var(--ink);color:#1a100a}
+.item{display:flex;align-items:center;gap:12px;border-radius:18px;background:var(--glass);margin:10px 0;padding:0 16px 0 0;min-height:72px;text-align:left}
+.item>button{background:none;margin:0;min-height:72px}.item .open{flex:1;flex-direction:column;align-items:flex-start;justify-content:center;gap:5px;padding:12px 0 12px 18px;text-align:left}
+.item .open b{font-size:26px;font-weight:300;line-height:1.05}.item .open.say b{font-size:19px;line-height:1.2;font-weight:500}.item .open small{margin:0}
+.item.off .open{opacity:.62}
+.item [role=switch]{width:auto;flex:none;padding:0}
+.card{border-radius:18px;background:var(--glass);padding:14px 18px;margin:12px 0}
+.count{border-radius:18px;background:var(--glass);padding:14px 18px 12px;margin:10px 0;text-align:left}
+.count b{display:block;font-size:34px;font-weight:300;line-height:1.1;font-variant-numeric:tabular-nums}
+.count div{display:flex;gap:8px;margin-top:10px}.count button{margin:0;min-height:46px;font-size:16px;border-radius:14px;padding:0 8px}
+#talked{text-align:left;-webkit-user-select:text;user-select:text}#talked p{margin:0;overflow-wrap:anywhere}
+#talked .q{color:var(--quiet);margin-top:22px}#talked .a{color:var(--ink);font-size:20px;line-height:1.4;margin-top:4px}#talked .bad{color:#ffb3a6}
+#at{height:76px;font-size:38px;font-weight:300;margin:14px 0 8px}
+#lengths,#soons{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px}#lengths button,#soons button{padding:0 2px;font-size:15px;white-space:nowrap}
+#edit{text-align:left}#edit p{text-align:left}#on{flex-wrap:wrap}#on p{flex:none;width:100%;margin:-6px 0 0}#soon p{margin:14px 0 0}#editsays{min-height:1.45em;color:var(--ink)}
+#days{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}#days button{margin:0;padding:0;min-height:48px;border-radius:24px;font-size:16px}#days button[aria-pressed=true]{background:var(--key);color:#2a1404}
+.field{display:flex;align-items:center;gap:14px;margin:12px 0}.field label{margin:0;flex:0 0 72px}.field input,.field select{flex:1;height:50px;font-size:17px;text-align:left;padding:0 14px}
+select{border-radius:14px;border:1px solid #ffffff40;background:#241712;color:var(--ink);font:inherit}
+input[type=time],input[type=date]{-webkit-appearance:none;appearance:none}input[type=time]::-webkit-date-and-time-value{text-align:center}
+#items .item{min-height:60px}#items .item button{min-height:60px;justify-content:flex-start;gap:14px;padding:10px 18px;font-weight:300;line-height:1.25;text-align:left;overflow-wrap:anywhere}
+#items i{flex:none;width:26px;height:26px;border:2px solid var(--quiet);border-radius:50%}#items .gone i{background:var(--key);border-color:var(--key)}#items .gone{opacity:.5}
+#song{margin:26px 0 22px;min-height:66px}#song b{display:block;font-size:26px;font-weight:300;line-height:1.2;overflow-wrap:anywhere}#song span{color:var(--quiet)}
+#keys{display:flex;justify-content:center;align-items:center;gap:18px;margin-bottom:30px}#keys button{width:68px;height:68px;border-radius:50%;padding:0;margin:0}#keys #play{width:84px;height:84px}
+#volume{-webkit-appearance:none;appearance:none;height:44px;padding:0;border:0;background:none;margin:0}
+#volume::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:linear-gradient(90deg,var(--key) var(--is,50%),#ffffff30 var(--is,50%))}
+#volume::-webkit-slider-thumb{-webkit-appearance:none;width:32px;height:32px;border-radius:50%;background:#fff;margin-top:-12px}
+#rings{position:fixed;left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right));bottom:calc(var(--tabs) + 10px);display:flex;align-items:center;gap:10px;background:#4a2a12;border:1px solid var(--key);border-radius:22px;padding:12px 12px 12px 18px;z-index:3;box-shadow:0 8px 30px #000a}
+#rings b{flex:1;line-height:1.2;overflow-wrap:anywhere}#rings button{width:auto;margin:0;min-height:54px}
+#says{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--tabs) + 14px);width:max-content;max-width:calc(100vw - 32px);margin:0;padding:12px 18px;border-radius:16px;background:var(--ink);color:#1a100a;font-size:16px;z-index:4;text-align:center}
+body:is([data-page=talk],[data-page=ring],[data-page=pair],[data-page=install],[data-page=nocode],[data-page=sight]) :is(#rings,#says){display:none!important}
+.empty{text-align:left}
+body:has(#rings:not([hidden])) #says{bottom:calc(var(--tabs) + 104px)}
+body:has(#rings:not([hidden])) main{padding-bottom:120px}
