@@ -204,10 +204,34 @@ function home(words = '') {
   ringing = null;
   $('echo').textContent = echo.name;
   tell(words);
-  $('bell').hidden = !('PushManager' in window) || Notification.permission === 'denied' || Notification.permission === 'granted' && !!echo.push;
+  $('bell').hidden = rings() === 'on' || rings() === 'never';
   offer();
   page('home');
 }
+
+// rings is whether the Echo can ring this phone with the page closed, and if not, what is in the way: nobody
+// was asked yet, it was turned down, or on an iPhone the page is in Safari, which takes no notifications there.
+function rings() {
+  if (apple && !standalone) return 'safari';
+  if (!('PushManager' in window) || !('Notification' in window)) return 'never';
+  if (Notification.permission === 'denied') return 'denied';
+  return Notification.permission === 'granted' && echo.push ? 'on' : 'ask';
+}
+const BELLSAY = {
+  ask: 'Tap Allow when your phone asks. Then it rings here even when Jarvis is closed.',
+  denied: 'Notifications are off for Jarvis, so it only rings while Jarvis is open. Turn them on in Settings, Notifications, Jarvis. Then open Jarvis again.',
+  safari: 'In Safari it only rings while this page is open. To change that, tap Pair a phone on the Echo, point the Camera at the new code, and add Jarvis to your Home Screen.',
+};
+function bells() {
+  localStorage.setItem('belled', '1');
+  $('bellsay').textContent = BELLSAY[rings()] || BELLSAY.ask;
+  $('allow').hidden = rings() !== 'ask';
+  $('allow').disabled = false;
+  $('later').textContent = rings() === 'ask' ? 'Not now' : 'OK';
+  page('bells');
+}
+// Asked once by itself: after pairing, or the next time a phone paired before is opened.
+const unasked = () => rings() === 'ask' && !localStorage.getItem('belled');
 
 function listen() {
   line?.close();
@@ -237,6 +261,8 @@ async function ask() {
 function allow(n) {
   if (n.t !== 'state' || !n.f) return;
   can = n.f;
+  if (ringing && can.ring && can.ring !== ringing.c) home('Missed call'); // an Echo from before this says nothing of it
+  if (!can.push && echo.push) { echo.push = ''; save(echo); keepRinging(); } // the Echo has lost where to ring
   offer();
   document.dispatchEvent(new CustomEvent('echo-can'));
 }
@@ -270,6 +296,22 @@ async function toggleOut() {
     if (on && can.out && !can.why) $('outsub').textContent = 'Watching starts in 2 minutes';
   } catch (e) { offer(); $('outsub').textContent = e instanceof Said ? e.message : 'That did not work. Try again.'; }
 }
+
+// reminds has reminders come to this phone too, or not. What was chosen is kept, so that it is asked for only once
+// by itself (control.js).
+export async function reminds(on) {
+  if (on) {
+    if (!('Notification' in window) || !('PushManager' in window)) throw new Said('Add this page to your Home Screen first. Only then can an iPhone be notified.');
+    if (await Notification.requestPermission() !== 'granted') throw new Said('Notifications are off for Jarvis. Turn them on in Settings.');
+    echo.push = ''; // told again, in case the Echo has lost it
+    await subscribe();
+    $('bell').hidden = true;
+  }
+  allow(await line.ask({ t: 'reminds', o: on }, 10e3));
+  echo.rem = on;
+  save(echo);
+}
+export const remindsChosen = () => echo?.rem !== undefined;
 
 // naming keeps the name announcements are from. One that was cleared is the Echo's guess again.
 function naming() {
@@ -335,6 +377,7 @@ async function sight(id) {
   } catch (e) { if (here()) $('sightline').textContent = e instanceof Said ? e.message : 'That did not work. Try again.'; }
 }
 
+export const opened = location.hash; // what a notification opened the page on: start takes it away
 function start() {
   const h = location.hash, r = /^#r=(.+)/.exec(h), m = /^#m=([\w-]+)$/.exec(h);
   code = readCode(h);
@@ -349,7 +392,7 @@ function start() {
   home();
   if (m) sight(m[1]);
   if (r) try { ring(JSON.parse(decodeURIComponent(r[1]))); } catch {}
-  keepRinging();
+  keepRinging().then(() => { if (document.body.dataset.page === 'home' && !r && !m && unasked()) bells(); });
 }
 
 function askName() {
@@ -380,6 +423,8 @@ async function pair() {
     if (!standalone) history.replaceState(null, '', location.pathname);
     listen();
     home('Paired');
+    localStorage.removeItem('belled');
+    if (unasked()) bells();
   } catch (e) {
     $('pair').disabled = false;
     $('pair').textContent = 'Try again';
@@ -411,12 +456,14 @@ async function subscribe() {
   save(echo);
 }
 async function keepRinging() {
-  if ('Notification' in window && Notification.permission === 'granted') try { await subscribe(); $('bell').hidden = true; } catch (e) { console.warn('ringing', e); }
+  if ('Notification' in window && Notification.permission === 'granted') try { await subscribe(); $('bell').hidden = true; if (document.body.dataset.page === 'bells') home('The Echo can ring this phone now'); } catch (e) { console.warn('ringing', e); }
 }
 
 function ring(r) {
   if (!echo || call || !r?.c || Date.now() - r.at > 60e3) return;
   ringing = r;
+  asked = 0;
+  if (line) ask(); // it may be over: a phone that slept hears of a call, and not always of its end
   $('who').textContent = r.n || echo.name;
   page('ring');
   clearTimeout(ring.t);
@@ -725,14 +772,16 @@ $('end').onclick = () => call?.end(call.quiet ? '' : 'Call ended');
 $('mic').onclick = () => call?.talk(!call.talking).catch(e => call?.state(e.message));
 $('cam').onclick = () => call?.show(!call.seen).catch(() => call?.state('Jarvis needs the camera for this. Allow it in Settings, under Jarvis or Safari.'));
 $('flip').onclick = () => { const c = call; c?.show(true, c.facing === 'user' ? 'environment' : 'user').catch(() => c.show(true).catch(() => {})); };
-$('bell').onclick = async () => {
+$('bell').onclick = bells;
+$('allow').onclick = async () => {
+  $('allow').disabled = true;
   try {
-    if (await Notification.requestPermission() !== 'granted') { tell('Notifications are off for Jarvis. You can turn them on in Settings.'); return; }
+    if (await Notification.requestPermission() !== 'granted') return bells();
     await subscribe();
-    $('bell').hidden = true;
-    tell('The Echo can ring this phone now');
-  } catch (e) { tell(e instanceof Said ? e.message : 'That did not work. Try again.'); }
+    home('The Echo can ring this phone now');
+  } catch (e) { $('allow').disabled = false; $('bellsay').textContent = e instanceof Said ? e.message : 'That did not work. Try again.'; }
 };
+$('later').onclick = () => home();
 let sure = 0;
 $('forget').onclick = async () => {
   if (Date.now() - sure > 4000) { sure = Date.now(); $('forget').textContent = 'Tap again to unpair'; setTimeout(() => { $('forget').textContent = 'Unpair this phone'; }, 4000); return; }
@@ -744,7 +793,7 @@ $('forget').onclick = async () => {
   page('nocode');
 };
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.ring) ring(e.data.ring); if (e.data?.moved && line && !call) sight(e.data.moved); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && line && !call) line.renew().then(ask).catch(() => {}); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && line && !call) line.renew().then(() => { if (ringing) asked = 0; ask(); return keepRinging(); }).catch(() => {}); });
 addEventListener('pagehide', () => call?.word('bye'));
 addEventListener('hashchange', () => { if (!call) start(); });
 
