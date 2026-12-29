@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Jarvis</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; media-src blob: mediastream:; manifest-src 'self'; worker-src 'self'; connect-src https://ntfy.sh; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b0806">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Jarvis">
+<link rel="manifest" href="app.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="call.css">
+</head>
+<body data-page="wait">
+<canvas id="orb" aria-hidden="true"></canvas>
+
+<main>
+  <section data-for="install">
+    <h1>Put Jarvis on your Home Screen</h1>
+    <ol>
+      <li>Tap <b>Share</b> <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0L8 7m4-4 4 4M7 10H5v11h14V10h-2"/></svg> at the edge of Safari. It may be under the <b>•••</b> button.</li>
+      <li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+      <li>Open <b>Jarvis</b> from your Home Screen.</li>
+    </ol>
+    <p>From there the Echo can ring this phone, even when Jarvis is closed.</p>
+    <button id="here" class="plain">Use it in the browser instead</button>
+  </section>
+
+  <section data-for="pair">
+    <h1>Pair with your Echo</h1>
+    <label for="name">What should the Echo call this phone?</label>
+    <input id="name" maxlength="24" autocomplete="off" autocapitalize="words" enterkeyhint="done">
+    <button id="pair" class="main">Pair</button>
+  </section>
+
+  <section data-for="nocode">
+    <h1>Pair with your Echo</h1>
+    <p>On the Echo, open <b>Calls</b> and tap <b>Pair a phone</b>. Point this phone's Camera at the code and open the link.</p>
+    <p>If the link is already open in Safari, copy its address there, then paste it here.</p>
+    <button id="paste" class="main">Paste the link</button>
+  </section>
+
+  <section data-for="home">
+    <h1 id="echo">Jarvis</h1>
+    <p id="line" role="status"></p>
+    <div class="two">
+      <button id="call" class="main"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h4l2 5-2.5 1.500a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z"/></svg>Call</button>
+      <button id="drop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Drop in</button>
+    </div>
+    <p class="hint">A call rings and waits for someone to answer. Drop in chimes, then connects by itself.</p>
+    <button id="bell" class="plain" hidden>Let the Echo ring this phone</button>
+    <button id="forget" class="plain dim">Unpair this phone</button>
+  </section>
+
+  <section data-for="ring">
+    <h1 id="who">Your Echo</h1>
+    <p>is calling</p>
+    <div class="two">
+      <button id="no" class="end">Decline</button>
+      <button id="yes" class="main">Answer</button>
+    </div>
+  </section>
+</main>
+
+<div id="talk" data-for="talk">
+  <canvas id="room"></canvas>
+  <header><b id="peer"></b><span id="state" role="status"></span></header>
+  <video id="me" autoplay playsinline muted hidden></video>
+  <footer>
+    <button id="mic" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5"/></svg><span>Talk</span></button>
+    <button id="cam" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="13" height="12" rx="2.5"/><path d="m15 11 7-4v10l-7-4"/></svg><span>Camera</span></button>
+    <button id="flip" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5"/></svg><span>Flip</span></button>
+    <button id="end" class="end"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg><span>End</span></button>
+  </footer>
+</div>
+<audio id="voice" autoplay playsinline></audio>
+<script src="call.js" type="module"></script>
+</body>
+</html>
