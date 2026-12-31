@@ -109,6 +109,7 @@ function draw() {
     $('ringname').textContent = ringing.n || (ringing.t ? 'Your timer is done' : 'Your alarm is ringing');
     $('ringsnooze').hidden = !!ringing.t;
   }
+  drawWhere();
   if (now() === 'alarms') drawClock();
   if (now() === 'lists') drawLists();
   if (now() === 'sound') drawSound();
@@ -137,6 +138,31 @@ async function ask(q) {
   asking = $('asks').disabled = false;
 }
 $('typed').onsubmit = e => { e.preventDefault(); $('question').blur(); ask($('question').value); };
+
+// ---- where the Echo is ----
+
+// Asked for once, when somebody taps it, and never by itself: this phone goes places that the Echo doesn't.
+let town = '';
+function drawWhere() {
+  const at = allowed()?.plc;
+  $('where').hidden = !allowed()?.ctl || at === undefined || !navigator.geolocation;
+  if (!finding) $('wheresub').textContent = `For the weather at home. ${town || at ? `Now set to ${town || at}. ` : ''}Tap it while you're there.`;
+}
+let finding = false;
+$('where').onclick = async () => {
+  if (finding) return;
+  finding = $('where').disabled = true;
+  $('wheresub').textContent = 'Finding you…';
+  try {
+    const { coords: c } = await new Promise((yes, no) => navigator.geolocation.getCurrentPosition(yes, no, { timeout: 20e3, maximumAge: 6e4 })).catch(e => {
+      throw new Said(e.code === 1 ? "Your iPhone doesn't let this page have your location. Allow it in Settings, under Privacy & Security, Location Services." : "Your iPhone couldn't tell where it is. Try again.");
+    });
+    town = (await tell('place', { la: Math.round(c.latitude * 1000) / 1000, lo: Math.round(c.longitude * 1000) / 1000 })).where;
+    say(`The Echo's weather is now for ${town}`, 5000);
+  } catch (e) { say(words(e), 8000); }
+  finding = $('where').disabled = false;
+  drawWhere();
+};
 
 // ---- alarms, reminders and timers ----
 
